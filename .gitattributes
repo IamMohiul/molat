@@ -1,0 +1,11 @@
+# Keep source files with LF endings in the repository.
+* text=auto eol=lf
+
+# Binary assets: never touch their bytes.
+*.pdf binary
+*.epub binary
+*.png binary
+*.jpg binary
+*.ttf binary
+*.apk binary
+*.jar binary

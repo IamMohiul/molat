@@ -1,0 +1,5 @@
+# Copy this file to android/key.properties (git-ignored) and fill in your own values.
+storeFile=C:/Users/Irun/.molat-keys/molat-release.jks
+keyAlias=molat
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
