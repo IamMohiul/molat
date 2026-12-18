@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/folder_import.dart';
 import '../data/library.dart';
 import '../data/scope.dart';
 import '../models/book.dart';
@@ -8,6 +9,7 @@ import '../theme.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/book_sheet.dart';
 import '../widgets/shelf_row.dart';
+import 'batch_import_screen.dart';
 import 'book_form_screen.dart';
 
 class ShelfScreen extends StatefulWidget {
@@ -37,7 +39,134 @@ class _ShelfScreenState extends State<ShelfScreen> {
     if (mounted) setState(() => _selectedId = null);
   }
 
+  /// Files or a whole folder: the reader chooses.
   Future<void> _addBooks() async {
+    if (!FolderImport.supported) return _addFiles();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Add books', style: foilSerif(size: 22)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined, color: Shelf.foil),
+              title: const Text('Choose files'),
+              subtitle: const Text('Pick one or more PDF or EPUB files'),
+              onTap: () => Navigator.pop(ctx, 'files'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open, color: Shelf.foil),
+              title: const Text('Choose a folder'),
+              subtitle: const Text('Adds every PDF and EPUB inside, sub-folders included'),
+              onTap: () => Navigator.pop(ctx, 'folder'),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'files') return _addFiles();
+    if (choice == 'folder') return _addFolder();
+  }
+
+  Future<void> _addFolder() async {
+    final library = LibraryScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final Uri? folder;
+    try {
+      folder = await FolderImport.pickFolder();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Could not open the folder picker: $e')));
+      return;
+    }
+    if (folder == null || !mounted) return;
+    final name = _folderName(folder);
+
+    final status = ValueNotifier('Looking for books in $name…');
+    _showProgress(status);
+    final staged = <PendingImport>[];
+    final duplicates = <String>{};
+    var failed = 0;
+    try {
+      final found = await FolderImport.list(folder);
+      for (final (i, book) in found.indexed) {
+        if (!mounted) break;
+        status.value = 'Copying ${i + 1} of ${found.length}\n${book.name}';
+        try {
+          final p = await library.stageFromFolder(book);
+          if (library.hasFile(book.name)) duplicates.add(p.id);
+          staged.add(p);
+        } catch (_) {
+          failed++;
+        }
+      }
+    } catch (e) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      messenger.showSnackBar(SnackBar(content: Text('Could not read that folder: $e')));
+      return;
+    }
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    if (!mounted) return;
+    if (staged.isEmpty) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(failed > 0 ? 'None of the books in $name could be read.' : 'No PDF or EPUB files in $name.'),
+      ));
+      return;
+    }
+    final added = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => BatchImportScreen(folderName: name, books: staged, alreadyOnShelf: duplicates),
+      ),
+    );
+    if (added != null && added > 0) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(
+          [
+            added == 1 ? '1 book is on the shelf.' : '$added books are on the shelf.',
+            if (failed > 0) '$failed could not be read.',
+          ].join(' '),
+        ),
+      ));
+    }
+  }
+
+  static String _folderName(Uri folder) {
+    final last = Uri.decodeComponent(folder.pathSegments.isEmpty ? '' : folder.pathSegments.last);
+    final name = last.split(RegExp(r'[/:]')).where((s) => s.isNotEmpty).lastOrNull;
+    return name ?? 'Folder';
+  }
+
+  void _showProgress(ValueNotifier<String> status) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(color: Shelf.foil, strokeWidth: 3)),
+              const SizedBox(width: 18),
+              Expanded(
+                child: ValueListenableBuilder(
+                  valueListenable: status,
+                  builder: (_, value, _) => Text(value, maxLines: 3, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _addFiles() async {
     final library = LibraryScope.read(context);
     final messenger = ScaffoldMessenger.of(context);
     final List<PlatformFile> files;

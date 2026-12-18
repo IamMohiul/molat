@@ -46,6 +46,10 @@ class PageCurlViewState extends State<PageCurlView> with SingleTickerProviderSta
   late final AnimationController _anim = AnimationController(vsync: this);
 
   ui.Image? _under;
+
+  /// A photo of the page being left, held over the live view while the next page is
+  /// laid out underneath, so the next page never flashes before the curl starts.
+  ui.Image? _cover;
   ui.Image? _sheet;
   bool _forward = true;
   bool _busy = false;
@@ -76,24 +80,40 @@ class PageCurlViewState extends State<PageCurlView> with SingleTickerProviderSta
   /// Prepares both pictures and swaps the live page. Returns false if there is no page that way.
   Future<bool> _prepare(bool forward) async {
     final a = await _capture();
-    if (a == null) return false;
-    final ok = await widget.onTurn(forward);
-    if (!ok || !mounted) {
+    if (a == null || !mounted) {
+      a?.dispose();
+      return false;
+    }
+    // Cover the screen with page A before the live view changes underneath.
+    setState(() => _cover = a);
+    await WidgetsBinding.instance.endOfFrame;
+    void uncover() {
+      if (mounted) setState(() => _cover = null);
       a.dispose();
+    }
+
+    final ok = mounted && await widget.onTurn(forward);
+    if (!ok || !mounted) {
+      uncover();
       return false;
     }
     await WidgetsBinding.instance.endOfFrame;
     final b = await _capture();
     if (b == null || !mounted) {
-      a.dispose();
+      b?.dispose();
+      uncover();
       return false;
     }
     _under?.dispose();
     _sheet?.dispose();
     // Forward: page A curls away revealing B. Backward: page B falls back over A.
-    _under = forward ? b : a;
-    _sheet = forward ? a : b;
-    _forward = forward;
+    // The curl overlay takes over from the cover in the same frame.
+    setState(() {
+      _under = forward ? b : a;
+      _sheet = forward ? a : b;
+      _forward = forward;
+      _cover = null;
+    });
     return true;
   }
 
@@ -204,6 +224,7 @@ class PageCurlViewState extends State<PageCurlView> with SingleTickerProviderSta
         fit: StackFit.expand,
         children: [
           RepaintBoundary(key: _boundary, child: widget.child),
+          if (!turning && _cover != null) CustomPaint(painter: _CoverPainter(_cover!)),
           if (turning)
             AnimatedBuilder(
               animation: _anim,
@@ -222,6 +243,25 @@ class PageCurlViewState extends State<PageCurlView> with SingleTickerProviderSta
       ),
     );
   }
+}
+
+/// Paints a captured page over the whole view.
+class _CoverPainter extends CustomPainter {
+  _CoverPainter(this.image);
+  final ui.Image image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CoverPainter old) => old.image != image;
 }
 
 @visibleForTesting

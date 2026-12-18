@@ -18,13 +18,24 @@ const _facetIcons = {
 
 /// Details for a new or existing book. Every field is optional.
 class BookFormScreen extends StatefulWidget {
-  const BookFormScreen.add({super.key, required PendingImport this.pending}) : book = null;
-  const BookFormScreen.edit({super.key, required Book this.book}) : pending = null;
+  const BookFormScreen.add({super.key, required PendingImport this.pending})
+      : book = null,
+        draft = null;
+  const BookFormScreen.edit({super.key, required Book this.book})
+      : pending = null,
+        draft = null;
+
+  /// Edits the details of one book in a folder import. Nothing is saved to the library:
+  /// the screen pops with the edited [BookDraft], or null when the reader backs out.
+  const BookFormScreen.draft({super.key, required PendingImport this.pending, required BookDraft this.draft})
+      : book = null;
 
   final PendingImport? pending;
   final Book? book;
+  final BookDraft? draft;
 
-  bool get isNew => pending != null;
+  bool get isDraft => draft != null;
+  bool get isNew => pending != null && !isDraft;
 
   @override
   State<BookFormScreen> createState() => _BookFormScreenState();
@@ -43,11 +54,13 @@ class _BookFormScreenState extends State<BookFormScreen> {
     super.initState();
     final b = widget.book;
     final p = widget.pending;
-    _title = TextEditingController(text: b?.title ?? p?.info.title ?? titleFromFileName(p!.fileName));
+    final d = widget.draft;
+    _title = TextEditingController(text: d?.title ?? b?.title ?? p?.info.title ?? titleFromFileName(p!.fileName));
     _meta = {
       for (final f in Facet.values)
         f: TextEditingController(
-          text: b?.value(f) ??
+          text: d?.meta[f] ??
+              b?.value(f) ??
               switch (f) {
                 Facet.writer => p?.info.writer,
                 Facet.publisher => p?.info.publisher,
@@ -57,8 +70,8 @@ class _BookFormScreenState extends State<BookFormScreen> {
               '',
         ),
     };
-    _year = TextEditingController(text: b?.year ?? '');
-    _notes = TextEditingController(text: b?.notes ?? '');
+    _year = TextEditingController(text: d?.year ?? b?.year ?? '');
+    _notes = TextEditingController(text: d?.notes ?? b?.notes ?? '');
   }
 
   @override
@@ -74,9 +87,13 @@ class _BookFormScreenState extends State<BookFormScreen> {
 
   Future<void> _save() async {
     if (_saving) return;
+    final meta = {for (final e in _meta.entries) e.key: e.value.text};
+    if (widget.isDraft) {
+      Navigator.of(context).pop(BookDraft(title: _title.text, meta: meta, year: _year.text, notes: _notes.text));
+      return;
+    }
     setState(() => _saving = true);
     final library = LibraryScope.read(context);
-    final meta = {for (final e in _meta.entries) e.key: e.value.text};
     if (widget.isNew) {
       await library.addBook(widget.pending!, title: _title.text, meta: meta, year: _year.text, notes: _notes.text);
     } else {
@@ -119,7 +136,7 @@ class _BookFormScreenState extends State<BookFormScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.isNew ? 'Add to shelf' : 'Edit details'),
+          title: Text(widget.isNew ? 'Add to shelf' : (widget.isDraft ? 'Book details' : 'Edit details')),
           titleTextStyle: text.titleLarge,
         ),
         body: ListView(
@@ -167,7 +184,7 @@ class _BookFormScreenState extends State<BookFormScreen> {
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
               onPressed: _saving ? null : _save,
-              child: Text(widget.isNew ? 'Put on shelf' : 'Save changes'),
+              child: Text(widget.isNew ? 'Put on shelf' : (widget.isDraft ? 'Done' : 'Save changes')),
             ),
           ],
         ),

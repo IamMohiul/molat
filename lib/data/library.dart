@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/book.dart';
 import 'file_store.dart';
+import 'folder_import.dart';
 import 'importer.dart';
 
 enum SortOrder {
@@ -27,6 +28,25 @@ class ShelfGroup {
 
   /// The facet value this shelf stands for, or null for the "missing" shelf.
   final String? facetValue;
+}
+
+/// Details typed for a book that is not on the shelf yet.
+class BookDraft {
+  BookDraft({this.title = '', Map<Facet, String>? meta, this.year, this.notes}) : meta = meta ?? {};
+  String title;
+  final Map<Facet, String> meta;
+  String? year;
+  String? notes;
+
+  /// The details a file brings with it (EPUB metadata, or a title from the file name).
+  factory BookDraft.fromImport(PendingImport p) => BookDraft(
+        title: p.info.title ?? titleFromFileName(p.fileName),
+        meta: {
+          if (p.info.writer != null) Facet.writer: p.info.writer!,
+          if (p.info.publisher != null) Facet.publisher: p.info.publisher!,
+          if (p.info.language != null) Facet.language: p.info.language!,
+        },
+      );
 }
 
 /// A picked file waiting for the reader to confirm its details.
@@ -207,13 +227,60 @@ class Library extends ChangeNotifier {
     };
     final id = _uuid.v4();
     await _files.saveBook(id, ext(format), file);
+    return _inspect(id, format, file.name);
+  }
+
+  /// Copies one book out of a picked folder into the library, like [stage].
+  Future<PendingImport> stageFromFolder(FolderBook book) async {
+    final format = formatOf(book.name);
+    if (format == null) throw FormatException('${book.name} is not a PDF or EPUB file.');
+    final id = _uuid.v4();
+    final path = _files.bookPath(id, ext(format));
+    if (path == null) throw UnsupportedError('Folder import needs device storage.');
+    await FolderImport.copy(book, path);
+    return _inspect(id, format, book.name);
+  }
+
+  Future<PendingImport> _inspect(String id, BookFormat format, String fileName) async {
     final info = await inspectBook(
       format,
       path: _files.bookPath(id, ext(format)),
       bytes: () => _files.readBook(id, ext(format)),
     );
     if (info.coverPng != null) await _files.saveCover(id, info.coverPng!);
-    return PendingImport(id: id, format: format, fileName: file.name, info: info);
+    return PendingImport(id: id, format: format, fileName: fileName, info: info);
+  }
+
+  static BookFormat? formatOf(String fileName) {
+    final n = fileName.toLowerCase();
+    if (n.endsWith('.pdf')) return BookFormat.pdf;
+    if (n.endsWith('.epub')) return BookFormat.epub;
+    return null;
+  }
+
+  /// True when a book with this original file name is already on the shelf.
+  bool hasFile(String fileName) => _books.any((b) => b.fileName == fileName);
+
+  /// Puts several staged books on the shelf at once.
+  Future<void> addBooks(List<(PendingImport, BookDraft)> items) async {
+    final now = DateTime.now();
+    for (final (i, (p, d)) in items.indexed) {
+      _books.add(Book(
+        id: p.id,
+        format: p.format,
+        title: d.title.trim().isEmpty ? titleFromFileName(p.fileName) : d.title.trim(),
+        fileName: p.fileName,
+        // Keep the folder's order when sorting by "recently added".
+        addedAt: now.add(Duration(milliseconds: items.length - i)),
+        meta: _tidy(d.meta),
+        year: _blankToNull(d.year),
+        notes: _blankToNull(d.notes),
+        pageCount: p.info.pageCount,
+        hasCover: p.info.coverPng != null,
+      ));
+    }
+    await _save();
+    notifyListeners();
   }
 
   /// Throws away a staged file the reader decided not to keep.

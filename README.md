@@ -51,6 +51,7 @@
 
 **Adding books**
 - Pick a PDF or EPUB once. Molat keeps its own copy, so the book stays on the shelf even if the original file moves or is deleted.
+- **Add a whole folder:** choose a folder and every PDF and EPUB inside it (sub-folders included) comes in together. Review them first: edit any book's details, fill a writer, genre, publisher or language for all of them at once, leave some out, or put them all on the shelf now and edit later. Books already on the shelf are flagged.
 - Every detail is optional. Anything you type once (a writer, a genre, a publisher…) is offered as a suggestion for the next book.
 - EPUBs fill in their own title, writer, publisher and language. PDFs get their first page as a cover; EPUBs without a cover get a cloth cover with a foil title.
 

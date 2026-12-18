@@ -24,7 +24,7 @@ A file library that behaves like a physical shelf: books show their spines until
 
 ## Operating Context
 
-- Import: pick a PDF/EPUB from the system file picker. The app keeps its own copy, so the original file can move or be deleted.
+- Import: pick PDF/EPUB files from the system file picker, or a whole folder (sub-folders included) with a review step where details can be edited per book, shared across all, or skipped. The app keeps its own copy, so the original file can move or be deleted.
 - Metadata form on import. Every field is optional. Values typed once (a writer, a genre, a publisher, a language) become suggestions in a dropdown for later books.
 - Left navigation drawer lists Writers, Genres, Publishers, Languages. Entries can also be added (and managed) from there directly.
 - Shelf arrangement: group/sort by writer, genre, publisher, language, or none.
